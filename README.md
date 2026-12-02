@@ -1,0 +1,2 @@
+# go_MarkViewPDF
+MarkView PDFは、go_MarkViewの利用者が、設計書、手順書、API仕様などのGFM文書を、開発者に配布できるPDFに変換するWindowsアプリです
