@@ -4,6 +4,8 @@
 # Binaries for programs and plugins
 *.exe
 *.exe~
+/workspace/v0.1.0/
+/prototype/build/bin/
 *.dll
 *.so
 *.dylib

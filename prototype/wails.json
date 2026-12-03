@@ -1,0 +1,8 @@
+{
+  "name": "MarkViewPDF",
+  "outputfilename": "MarkViewPDF",
+  "frontend:dir": "frontend",
+  "frontend:install": "",
+  "frontend:build": "",
+  "author": {"name": "MarkView PDF"}
+}

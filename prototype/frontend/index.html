@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><title>MarkView PDF 技術検証</title>
+<style>
+body{font:16px "Yu Gothic UI",sans-serif;color:#243246;background:#f7f8fa;margin:28px}
+h1{font-size:24px}button{font:inherit;background:#234675;color:white;border:0;border-radius:5px;padding:10px 20px}
+button:disabled{opacity:.6}output{display:block;margin-top:16px;overflow-wrap:anywhere}
+</style>
+<h1>単一文書のPDF出力</h1>
+<p>「配布手順」の見出しから新しいページを始めます。</p>
+<button id="save">GFMを選んでPDFを保存…</button><output id="status" aria-live="polite"></output>
+<script>
+const button = document.querySelector('#save'), statusText = document.querySelector('#status');
+button.onclick = async () => {
+  button.disabled = true;
+  statusText.textContent = '変換中…';
+  try { statusText.textContent = await window.go.main.App.Save(); }
+  catch (err) { statusText.textContent = String(err); }
+  finally { button.disabled = false; }
+};
+</script></html>

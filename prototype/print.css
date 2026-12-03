@@ -1,0 +1,12 @@
+@page { margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: white; }
+.sheet { display: flow-root; width: 210mm; padding: 14mm 16mm; }
+.markdown-body { --font-ui: "Yu Gothic", Meiryo, sans-serif; --font-mono: Consolas, monospace; color: #161b22; }
+.markdown-body pre, .markdown-body pre code, .markdown-body .chroma .line, .markdown-body .chroma .cl {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; max-width: 100%;
+}
+.markdown-body pre { background: #f4f6f8; padding: 10px; }
+.markdown-body .chroma .line, .markdown-body .chroma .cl { display: inline; }
+.markdown-body a { color: #245a8c; }
+@media print { body { print-color-adjust: exact; } }
