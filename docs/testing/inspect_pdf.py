@@ -3,11 +3,12 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pymupdf
 from pypdf import PdfReader
-from pypdf.generic import ArrayObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
 
 
 MM_PER_POINT = 25.4 / 72
@@ -92,12 +93,63 @@ def between(text, start, end):
     return text[begin:last + len(end)] if last >= 0 else None
 
 
+def inspect_font(doc, reader, xref, name):
+    font = IndirectObject(xref, 0, reader).get_object()
+    result = {"name": name, "type": str(font["/Subtype"]), "toUnicode": bool(font["/ToUnicode"].get_data())
+              if "/ToUnicode" in font else False}
+    if font["/Subtype"] != "/Type3":
+        result["embeddedBytes"] = len(doc.extract_font(xref)[3])
+        return result
+    # Type 3 glyphs are PDF drawing programs. Verify the encoded glyphs and
+    # the row drawings and embedded native font programs that they invoke.
+    procs = font["/CharProcs"]
+    names = [v for v in font["/Encoding"]["/Differences"] if isinstance(v, str)]
+    programs = [procs[n].get_data() for n in names if n in procs]
+    xobjects = font["/Resources"]["/XObject"]
+    rows = {m.decode("ascii") for p in programs for m in re.findall(rb"(/Row\d+)\s+Do\b", p)}
+    native = set()
+    for row in rows:
+        form = xobjects[row]
+        used = re.findall(rb"(/[^\s/]+)\s+[\d.]+\s+Tf\b", form.get_data())
+        for key in used:
+            native.add(form["/Resources"]["/Font"].raw_get(key.decode("ascii")).idnum)
+    ready = (len(programs) == int(font["/LastChar"]) - int(font["/FirstChar"]) + 1
+             and all(programs) and bool(rows) and bool(native)
+             and all(doc.extract_font(ref)[3] for ref in native))
+    result.update(charProcCount=len(programs), rowCount=len(rows), nativeFontXrefs=sorted(native),
+                  embeddedBytes=sum(map(len, programs)) if ready else 0)
+    return result
+
+
+def inspect_static(reader):
+    pending = [reader.trailer["/Root"]]
+    seen = set()
+    features = set()
+    annotations = [str(ref.get_object().get("/Subtype")) for page in reader.pages
+                   for ref in page.get("/Annots", [])]
+    while pending:
+        obj = pending.pop()
+        if isinstance(obj, IndirectObject):
+            key = (obj.idnum, obj.generation)
+            if key in seen:
+                continue
+            seen.add(key)
+            obj = obj.get_object()
+        if isinstance(obj, DictionaryObject):
+            features.update(set(obj).intersection({"/AcroForm", "/JS", "/JavaScript", "/AA", "/XFA"}))
+            if obj.get("/Subtype") in ("/Widget", "/RichMedia", "/Screen"):
+                features.add(str(obj["/Subtype"]))
+            if obj.get("/S") in ("/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/Rendition"):
+                features.add(str(obj["/S"]))
+            pending.extend(obj.values())
+        elif isinstance(obj, ArrayObject):
+            pending.extend(obj)
+    return {"annotations": annotations, "interactiveFieldsOrScripts": sorted(features), "ok": not features}
+
+
 def inspect_text(doc, reader, expected, design):
     page = doc[1]
-    fonts = []
-    for xref, _, _, name, *_ in page.get_fonts():
-        fonts.append({"name": name, "embeddedBytes": len(doc.extract_font(xref)[3]),
-                      "toUnicode": doc.xref_get_key(xref, "ToUnicode")[0] == "xref"})
+    fonts = [inspect_font(doc, reader, xref, name) for xref, _, _, name, *_ in page.get_fonts()]
     text = page.get_text()
     other_text = reader.pages[1].extract_text()
     code = "\n".join(expected["code_lines"])
@@ -111,6 +163,7 @@ def inspect_text(doc, reader, expected, design):
             "japanesePypdf": between(other_text, "照合台帳", "。"),
             "command": command, "code": copied_code,
             "commandExact": command == expected["command"], "codeExact": copied_code == code,
+            "pypdfCommandExact": expected["command"] in other_text, "pypdfCodeExact": code in other_text,
             "htmlMatchesSource": sources == [expected["command"] + "\n", code + "\n"],
             "ok": bool(fonts) and all(f["embeddedBytes"] and f["toUnicode"] for f in fonts)
             and all(n == 1 for n in counts.values()) and expected["japanese"] in text
@@ -151,14 +204,15 @@ def main():
         content = inspect_text(doc, reader, expected, designs[1]) if min(len(doc), len(designs)) >= 2 else {"ok": False}
         report = {"pdf": args.pdf.name, "sha256": digest(args.pdf), "layoutSha256": digest(args.layout),
                   "pageCount": len(doc), "pages": pages, "dimensionsOK": dimensions_ok,
-                  "navigation": nav, "content": content}
+                  "navigation": nav, "content": content, "static": inspect_static(reader)}
     if args.reader_results:
         report["viewerPaste"] = compare_paste(args.reader_results, expected, report["sha256"])
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{args.pdf.name}: {len(reader.pages)} pages, dimensions={dimensions_ok}, T02={nav['ok']}, T04={content['ok']}")
     if args.reader_results:
         print(f"T05 paste={report['viewerPaste']['ok']}")
-    return 0 if dimensions_ok and nav["ok"] and content["ok"] and report.get("viewerPaste", {}).get("ok", True) else 1
+    return 0 if (dimensions_ok and nav["ok"] and content["ok"] and report["static"]["ok"]
+                 and report.get("viewerPaste", {}).get("ok", True)) else 1
 
 
 if __name__ == "__main__":

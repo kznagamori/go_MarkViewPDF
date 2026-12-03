@@ -32,6 +32,29 @@
     source.remove();
     await document.fonts.ready;
     // Force a layout after the print styles and fonts have taken effect.
+    const graphemes = new Intl.Segmenter('und', {granularity:'grapheme'});
+    function measureCode(el, sheet) {
+      const lines = [[]];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node; (node = walker.nextNode());) {
+        for (const {segment, index} of graphemes.segment(node.data)) {
+          if (segment === '\n') { lines.push([]); continue; }
+          range.setStart(node, index);
+          range.setEnd(node, index + segment.length);
+          const box = range.getBoundingClientRect();
+          const line = lines.at(-1);
+          const top = (box.top-sheet.top)*.75, bottom = (box.bottom-sheet.top)*.75;
+          let row = line.at(-1);
+          if (!row || Math.abs(top-row.top) > (bottom-top)/2) {
+            row = {top, bottom, chars:[]};
+            line.push(row);
+          }
+          row.chars.push({text:segment, left:(box.left-sheet.left)*.75, right:(box.right-sheet.left)*.75});
+        }
+      }
+      return {source:el.textContent, rows:lines.reduce((sum,line)=>sum+line.length,0), lines};
+    }
     const pages = sheets.map((sheet, i) => {
       const rect = sheet.getBoundingClientRect();
       const heightMM = Math.max(297, Math.ceil(rect.height * 25.4 / 96 * 10) / 10);
@@ -42,11 +65,7 @@
       const links = [...sheet.querySelectorAll('a[href^="#"]')].flatMap(a => [...a.getClientRects()].map(r => ({
         target:a.getAttribute('href').slice(1), x:(r.x-rect.x)*.75, y:(r.y-rect.y)*.75, w:r.width*.75, h:r.height*.75
       })));
-      const code = [...sheet.querySelectorAll('pre code')].map(el => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return {rows:[...new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>Math.round(r.top)))].length, source:el.textContent};
-      });
+      const code = [...sheet.querySelectorAll('pre code')].map(el => measureCode(el, rect));
       const name = 'sheet' + i;
       const rule = document.createElement('style');
       rule.textContent = '@page ' + name + ' { size: 210mm ' + heightMM + 'mm; margin: 0; }';

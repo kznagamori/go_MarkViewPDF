@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -121,11 +122,23 @@ func convert(ctx context.Context, input, output string) error {
 	if len(pdf) < 5 || string(pdf[:5]) != "%PDF-" {
 		return fmt.Errorf("WebView2からPDFを取得できませんでした")
 	}
+	ready := filepath.Join(job, "document.pdf")
+	measured, err := os.ReadFile(filepath.Join(job, "layout.json"))
+	if err != nil {
+		return err
+	}
+	var layoutData sourceLayout
+	if err = json.Unmarshal(measured, &layoutData); err != nil {
+		return err
+	}
+	if err := preserveSourceText(pdf, ready, layoutData); err != nil {
+		return fmt.Errorf("PDFの文字対応を保存できませんでした: %w", err)
+	}
 	layout := strings.TrimSuffix(output, filepath.Ext(output)) + "-layout.json"
 	if err = os.Rename(filepath.Join(job, "layout.json"), layout); err != nil {
 		return err
 	}
-	return os.Rename(filepath.Join(job, "output.pdf"), output)
+	return os.Rename(ready, output)
 }
 
 func run() error {
@@ -164,6 +177,7 @@ func run() error {
 }
 
 func main() {
+	api.DisableConfigDir()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
